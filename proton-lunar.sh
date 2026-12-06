@@ -172,6 +172,9 @@ do_build() {
 	# make redist moves its output to <name>/; a leftover would swallow it.
 	rm -rf "${PL_BUILD:?}/$PL_BUILD_NAME" "$PL_BUILD/redist" \
 		"$PL_BUILD/$PL_BUILD_NAME.tar.gz" "$PL_BUILD/$PL_BUILD_NAME.sha512sum"
+	# GE's Makefile rewrites compatibilitytool.vdf only when its template
+	# changes, so a build/ reused for another tag kept the old build's name.
+	rm -f "$PL_BUILD/dist/compatibilitytool.vdf"
 	(cd "$PL_BUILD" && "$PL_SRC/configure.sh" --build-name="$PL_BUILD_NAME" \
 		--container-engine="$engine") > "$PL_LOGS/configure.log" 2>&1 \
 		|| {
@@ -213,6 +216,12 @@ do_install() {
 	rm -rf "$tmp"
 	mkdir -p "$tmp"
 	tar -xzf "$tarball" -C "$tmp"
+
+	# Builds made before the vdf fix in do_build can carry an older name.
+	local vdf="$tmp/$PL_BUILD_NAME/compatibilitytool.vdf"
+	[[ -f "$vdf" ]] || _l_die "$tarball has no compatibilitytool.vdf"
+	pl_fix_vdf "$vdf" \
+		|| _l_warn "Could not check the names in compatibilitytool.vdf; Steam may list this build under another name"
 
 	if (( ${#_user_settings[@]} )); then
 		local kv f="$tmp/$PL_BUILD_NAME/user_settings.py"
@@ -261,10 +270,16 @@ do_test() {
 }
 
 do_list() {
-	local d toggle comp file
+	local d toggle comp file sel note
+	sel="$(pl_patch_set_dir 2>/dev/null || true)"
+	sel="${sel##*/}"
 	_l_msg "Patch sets in patches/"
+	[[ -n "$sel" ]] || _l_warn "No patch set for $_ge_tag (_patch_set=\"$_patch_set\")"
 	for d in $(find "$PL_PATCHES" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V); do
-		_l_msg2 "$d$([[ "$d" == "$_ge_tag" ]] && echo "  (selected)")"
+		note=""
+		[[ "$d" == "$sel" ]] && note="  (selected)"
+		[[ "$d" == "$sel" && "$d" != "$_ge_tag" ]] && note="  (selected for $_ge_tag)"
+		_l_msg2 "$d$note"
 		while read -r toggle comp file; do
 			printf '       %-6s %-5s %s\n' "${!toggle:-?}" "$comp" "$(basename "$file")"
 		done < <(pl_series "$PL_PATCHES/$d")

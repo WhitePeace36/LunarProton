@@ -73,9 +73,10 @@ conflicts with them, for example:
 Besides the patch toggles:
 
 * `_ge_tag`: the GE-Proton release. `patches/<tag>/` holds the patch set
-  tested against it; `_patch_set="fallback"` tries the newest older set on a
-  newer release (every patch must still apply exactly, or the run stops before
-  compiling).
+  tested against it. For a newer release without its own set, the default
+  `_patch_set="auto"` uses the newest older set (every patch must still apply
+  exactly, or the run stops before compiling); `_patch_set="exact"` stops
+  instead. Either way the build is named after `_ge_tag`, also in Steam.
 * `_user_settings`: environment variables for every game run with this build,
   written to the build's `user_settings.py`. Launch options still win.
 * `_user_patches`: your own patches from `userpatches/<component>/`, see
@@ -89,9 +90,10 @@ Besides the patch toggles:
 ## A new GE-Proton release
 
 1. Set `_ge_tag` to the new tag and run `./proton-lunar.sh --prepare`.
-2. If a lunar patch no longer applies, the run stops and names it. Copy
+2. Without `patches/<new tag>`, the newest older set is tried. If a lunar
+   patch no longer applies, the run stops and names it: copy
    `patches/<old tag>` to `patches/<new tag>` and refresh the patch against
-   `src/wine` (or set `_patch_set="fallback"` if the old set still applies).
+   `src/wine`.
 3. `./proton-lunar.sh --test` checks the patched dispatcher before you spend
    the time on a build.
 

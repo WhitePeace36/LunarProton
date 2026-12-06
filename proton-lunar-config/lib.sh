@@ -38,8 +38,9 @@ _pl_bool() {
 pl_validate_options() {
 	local where="$1" o kv
 	[[ "$_ge_tag" =~ ^[A-Za-z0-9._-]+$ ]] || _l_die "_ge_tag \"$_ge_tag\" is not a valid tag name"
-	[[ "$_patch_set" == auto || "$_patch_set" == fallback ]] \
-		|| _l_die "_patch_set must be auto or fallback (is \"$_patch_set\")"
+	# "fallback" is what auto does now; still accepted for older config files.
+	[[ "$_patch_set" == auto || "$_patch_set" == exact || "$_patch_set" == fallback ]] \
+		|| _l_die "_patch_set must be auto or exact (is \"$_patch_set\")"
 	for o in _patch_sud_upcall _patch_fast_xsave _patch_fix_rebuild _user_patches _ccache _install _keep_tarball; do
 		_pl_bool "$o"
 	done
@@ -64,14 +65,15 @@ pl_validate_options() {
 
 # ------------------------------------------------------------ patch sets ----
 
-# Directory of the patch set for _ge_tag, following _patch_set.
+# Directory of the patch set for _ge_tag, following _patch_set: its own set,
+# else (auto) the newest older one.
 pl_patch_set_dir() {
 	if [[ -d "$PL_PATCHES/$_ge_tag" ]]; then
 		echo "$PL_PATCHES/$_ge_tag"
 		return
 	fi
-	[[ "$_patch_set" == fallback ]] \
-		|| _l_die "No patch set for $_ge_tag in patches/ (set _patch_set=\"fallback\" to try the newest older one)"
+	[[ "$_patch_set" != exact ]] \
+		|| _l_die "No patch set for $_ge_tag in patches/ (_patch_set=\"auto\" tries the newest older one)"
 	local best="" d
 	for d in $(find "$PL_PATCHES" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V); do
 		[[ "$(printf '%s\n%s\n' "$d" "$_ge_tag" | sort -V | tail -n1)" == "$_ge_tag" ]] && best="$d"
@@ -144,6 +146,37 @@ pl_install_dir() {
 		fi
 	done
 	_l_die "Steam not found; set _install_dir to its compatibilitytools.d"
+}
+
+# Internal tool name, derived from the build name as GE's configure.sh does.
+pl_internal_name() {
+	if [[ "${PL_BUILD_NAME,,}" == *proton* ]]; then
+		echo "$PL_BUILD_NAME"
+	else
+		echo "$PL_BUILD_NAME-proton"
+	fi
+}
+
+# Put the build's names into a compatibilitytool.vdf: the first key under
+# "compat_tools" (internal name) and display_name. GE's Makefile regenerates
+# the file only when its template changes, so a reused build/ keeps the names
+# of the previous build. Fails if the file does not have the expected shape.
+pl_fix_vdf() {
+	local vdf="$1" internal tmp
+	internal="$(pl_internal_name)"
+	tmp="$vdf.proton-lunar"
+	awk -v name="$PL_BUILD_NAME" -v internal="$internal" '
+		in_tools && !done && /^[[:space:]]*"[^"]*"/ {
+			sub(/"[^"]*"/, "\"" internal "\""); done = 1
+		}
+		/"compat_tools"/ { in_tools = 1 }
+		/^[[:space:]]*"display_name"[[:space:]]/ {
+			sub(/"display_name"[[:space:]]+"[^"]*"/, "\"display_name\" \"" name "\"")
+		}
+		{ print }' "$vdf" > "$tmp" || { rm -f "$tmp"; return 1; }
+	grep -Eq "^[[:space:]]*\"display_name\"[[:space:]]+\"${PL_BUILD_NAME//./\\.}\"" "$tmp" &&
+		grep -Eq "^[[:space:]]*\"${internal//./\\.}\"" "$tmp" || { rm -f "$tmp"; return 1; }
+	mv "$tmp" "$vdf"
 }
 
 # A fingerprint of everything that decides what prepare produces.
